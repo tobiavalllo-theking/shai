@@ -1459,7 +1459,7 @@ function appShell() {
   const warn = store.ok ? '' : '<div style="margin-bottom:16px">' + banner('Questo browser non permette di salvare i dati: quello che inserisci andrà perso alla chiusura. Puoi esportarlo da Profilo.', 'warn') + '</div>';
   return '<div class="app">' + side + '<main class="main" id="main" tabindex="-1">' + top + '<div class="main-in' + (S.anim ? ' enter' : '') + '">' + warn + VIEWS[S.nav]() + '</div></main></div>' + bn + fabHtml();
 }
-A.nav = el => { S.nav = el.dataset.n; S.form = {}; S.anim = true; if (S.nav !== 'social') S.groupId = null; render(); };
+A.nav = el => { S.nav = el.dataset.n; S.form = {}; S.anim = true; if (S.nav !== 'social') S.groupId = null; render(); if (S.nav === 'social' && socialOnline()) socialSync(); };
 A.close = () => closeModal();
 
 
@@ -1520,7 +1520,7 @@ function validateProfile(f, online) {
 }
 function enterApp(user) {
   const keepForm = S.form; S.user = user; S.view = 'app'; S.nav = 'home'; S.form = {}; S.errors = {}; S.anim = true; S.pomo.left = S.pomoCfg.focus * 60; void keepForm;
-  flushSave(); render();
+  flushSave(); render(); if (user.mode === 'online') socialSync();
 }
 A['local-start'] = () => {
   const f = S.form; if (!validateProfile(f, false)) { render(); return; }
@@ -2627,6 +2627,48 @@ const grp = () => S.groups.find(g => g.id === S.groupId);
 const PII = /([\w.+-]+@[\w-]+\.[\w.]+)|(\+?\d[\d\s().-]{7,}\d)|(https?:\/\/\S+)/i;
 const LOCAL_NOTE = 'Per ora i gruppi esistono solo su questo dispositivo: nessun altro studente può vederli. Per condividerli servono backend, regole di accesso (RLS) e moderazione.';
 
+/* social online: MVP su Supabase per account online */
+const socialOnline = () => !!(S.user && S.user.mode === 'online' && Backend.authReady() && Backend.token());
+function currentUid() { try { return JSON.parse(atob(Backend.token().split('.')[1])).sub || ''; } catch (e) { return ''; } }
+const likeKey = () => socialOnline() ? currentUid() : nick();
+async function sb(path, method, body) {
+  const base = SHAI_CONFIG.supabaseUrl.replace(/\/$/, '');
+  const r = await fetch(base + '/rest/v1/' + path, { method, headers: { apikey: SHAI_CONFIG.supabaseAnonKey, Authorization: 'Bearer ' + Backend.token(), 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) { let d = null; try { d = await r.json(); } catch (e) { /* risposta non JSON */ } throw new Error((d && (d.message || d.error)) || ('Errore ' + r.status)); }
+  return r.status === 204 ? null : r.json();
+}
+async function socialSync() {
+  if (!socialOnline() || S.socialBusy) return;
+  S.socialBusy = true;
+  try {
+    const [gs, ms, ps, cs, ts, rs, ls, ks] = await Promise.all([
+      sb('groups?select=*', 'GET'), sb('group_members?select=*', 'GET'), sb('posts?select=*', 'GET'), sb('post_comments?select=*', 'GET'),
+      sb('threads?select=*', 'GET'), sb('thread_replies?select=*', 'GET'), sb('thread_likes?select=*', 'GET'), sb('tasks?select=*', 'GET')
+    ]);
+    const uid = currentUid();
+    S.groups = gs.map(g => ({
+      id: g.id, name: g.name, subject: g.subject || '', desc: g.description || '', privacy: g.visibility, owner: g.owner_id,
+      mine: ms.some(m => m.group_id === g.id && m.user_id === uid),
+      members: ms.filter(m => m.group_id === g.id).map(m => m.member_name || '?'),
+      posts: ps.filter(p => p.group_id === g.id).map(p => ({ id: p.id, author: p.author_name, at: new Date(p.created_at), comments: [], hidden: p.hidden, type: p.type, title: p.title, body: p.body, center: p.center, nodes: p.nodes })),
+      threads: ts.filter(t => t.group_id === g.id).map(t => ({ id: t.id, title: t.title, body: t.body, author: t.author_name, at: new Date(t.created_at), replies: [], likes: [] })),
+      tasks: ks.filter(k => k.group_id === g.id).map(k => ({ id: k.id, title: k.title, col: k.col }))
+    }));
+    ps.forEach(p => { const g = S.groups.find(x => x.id === p.group_id), post = g && g.posts.find(x => x.id === p.id); if (post) post.comments = cs.filter(c => c.post_id === p.id).map(c => ({ id: c.id, author: c.author_name, text: c.text })); });
+    ts.forEach(t => { const g = S.groups.find(x => x.id === t.group_id), th = g && g.threads.find(x => x.id === t.id); if (th) { th.replies = rs.filter(r => r.thread_id === t.id).map(r => ({ id: r.id, author: r.author_name, text: r.text })); th.likes = ls.filter(l => l.thread_id === t.id).map(l => l.user_id); } });
+    S.socialLoaded = true;
+  } catch (e) { toast('Social online non disponibile: ' + e.message); }
+  finally { S.socialBusy = false; render(); }
+}
+async function socialMut(fn) { try { await fn(); await socialSync(); } catch (e) { toast('Social: ' + e.message); } }
+function exploreOnline() {
+  const q = (S.gfilter || '').toLowerCase();
+  const pubs = S.groups.filter(g => g.privacy !== 'private' && (!q || (g.name + ' ' + g.subject).toLowerCase().includes(q)));
+  const cards = pubs.map(g => '<div class="card gcard hover"><div class="gt"><span class="gicon">' + ic('users') + '</span><div class="grow"><h3 class="h3">' + esc(g.name) + '</h3><div class="small muted">' + esc(g.subject) + '</div></div></div><div class="row wrap">' + (g.mine ? '<button class="btn sm" data-a="g-open" data-id="' + g.id + '">Apri</button>' : '<button class="btn sm" data-a="g-join" data-id="' + g.id + '">Entra</button>') + '</div></div>').join('');
+  return '<div class="field" style="max-width:360px;margin-bottom:14px"><label for="f-gfilter">Cerca un gruppo</label><input id="f-gfilter" data-f="gfilter" value="' + esc(S.gfilter || '') + '" placeholder="Nome o materia"></div>' + (cards ? '<div class="grid g3">' + cards + '</div>' : '<div class="card">' + empty('globe', 'Nessun gruppo pubblico', 'Crea tu il primo gruppo pubblico.') + '</div>');
+}
+A['g-join'] = el => { if (socialOnline()) socialMut(() => sb('group_members', 'POST', { group_id: el.dataset.id, user_id: currentUid(), role: 'member', member_name: nick() })); };
+
 VIEWS.social = function () {
   if (!S.socialOK) return gate();
   return S.groupId && grp() ? groupView() : socialHome();
@@ -2642,12 +2684,12 @@ A['rules-ok'] = () => { if (!S.form.rules) { toast('Spunta la casella per contin
 
 function socialHome() {
   const q = (S.gfilter || '').toLowerCase(), explore = S.socialTab === 'explore';
-  const list = S.groups.filter(g => !q || (g.name + ' ' + g.subject).toLowerCase().includes(q));
+  const list = S.groups.filter(g => (!socialOnline() || S.socialTab !== 'mine' || g.mine) && (!q || (g.name + ' ' + g.subject).toLowerCase().includes(q)));
   const cards = list.map(g => '<div class="card gcard hover"><div class="gt"><span class="gicon' + (g.privacy === 'private' ? ' private' : '') + '">' + ic(g.privacy === 'private' ? 'lock' : 'users') + '</span><div class="grow"><h3 class="h3">' + esc(g.name) + '</h3><div class="small muted">' + esc(g.subject) + ' · ' + g.posts.length + ' contenuti · ' + g.threads.length + ' discussioni</div></div></div><p class="sub small">' + esc(g.desc) + '</p><div class="row wrap"><span class="pill ' + (g.privacy === 'private' ? '' : 'blue') + '">' + (g.privacy === 'private' ? 'Privato' : 'Pubblico') + '</span></div><div class="row wrap"><button class="btn sm" data-a="g-open" data-id="' + g.id + '">Apri</button></div></div>').join('');
   return pageHead('Social', 'Gruppi di studio con regole chiare.', '<button class="btn" data-a="g-new">' + ic('plus', 's') + 'Crea gruppo</button>') +
-    '<div class="banner warn" style="margin-bottom:14px">' + ic('shield') + '<div><b>Modalità locale.</b> ' + LOCAL_NOTE + '</div></div>' +
+    (socialOnline() ? '<div class="banner info" style="margin-bottom:14px">' + ic('shield') + '<div><b>Gruppi online.</b> I contenuti sono visibili ai membri del gruppo; nei gruppi pubblici puoi entrare.</div></div>' : '<div class="banner warn" style="margin-bottom:14px">' + ic('shield') + '<div><b>Modalità locale.</b> ' + LOCAL_NOTE + '</div></div>') +
     '<div style="margin-bottom:14px">' + tabsHtml([['mine', 'I miei gruppi'], ['explore', 'Esplora']], S.socialTab, 'stab-s', '', 'Gruppi') + '</div>' +
-    (explore ? '<div class="card">' + empty('globe', 'L\'esplorazione richiede un backend', 'Qui vedrai i gruppi pubblici di altri studenti, con richiesta di accesso per quelli privati e segnalazioni gestite da moderatori. Non è ancora attivo.') + '</div>' :
+    (explore ? (socialOnline() ? exploreOnline() : '<div class="card">' + empty('globe', 'L\'esplorazione richiede un backend', 'Qui vedrai i gruppi pubblici di altri studenti, con richiesta di accesso per quelli privati e segnalazioni gestite da moderatori. Non è ancora attivo.') + '</div>') :
       '<div class="field" style="max-width:360px;margin-bottom:14px"><label for="f-gfilter">Cerca un gruppo</label><input id="f-gfilter" data-f="gfilter" value="' + esc(S.gfilter) + '" placeholder="Nome o materia"></div>' + (list.length ? '<div class="grid g3">' + cards + '</div>' : '<div class="card">' + empty('users', S.groups.length ? 'Nessun gruppo trovato' : 'Non hai ancora gruppi', S.groups.length ? 'Prova un\'altra ricerca.' : 'Crea il tuo primo gruppo per organizzare appunti, discussioni e lavori.', S.groups.length ? '' : '<button class="btn sm" data-a="g-new">Crea gruppo</button>') + '</div>'));
 }
 HOOKS.gfilter = el => { S.gfilter = el.value; S.focusId = 'f-gfilter'; render(); };
@@ -2660,11 +2702,21 @@ MODALS.group = () => ({
     field('gpriv', 'Visibilità prevista', { select: [['private', 'Privato: entra solo chi approvi'], ['public', 'Pubblico: chiunque può entrare']], help: 'Si applicherà quando i gruppi saranno condivisi. Oggi il gruppo è comunque visibile solo a te.' }),
   foot: '<button class="btn line" data-a="close">Annulla</button><button class="btn" data-a="group-save">Crea</button>'
 });
-A['group-save'] = () => {
+A['group-save'] = async () => {
   const f = S.form; S.errors = {}; const n = (f.gname || '').trim();
   if (n.length < 3) S.errors.gname = 'Almeno 3 caratteri.'; else if (n.length > 40) S.errors.gname = 'Massimo 40 caratteri.'; else if (PII.test(n)) S.errors.gname = 'Non inserire contatti o link.';
   if (PII.test(f.gdesc || '')) S.errors.gdesc = 'Non inserire contatti o link.';
   if (Object.keys(S.errors).length) { render(); return; }
+  if (socialOnline()) {
+    S.modal = null; S.form = {}; render();
+    try {
+      const rows = await sb('groups', 'POST', { name: n, subject: f.gsubj, description: (f.gdesc || '').trim() || 'Gruppo di studio.', visibility: f.gpriv, owner_id: currentUid() });
+      const gid = rows[0].id;
+      await sb('group_members', 'POST', { group_id: gid, user_id: currentUid(), role: 'owner', member_name: nick() });
+      await socialSync(); S.groupId = gid; S.groupTab = 'posts'; S.socialTab = 'mine'; render(); toast('Gruppo creato online.');
+    } catch (e) { toast('Social: ' + e.message); }
+    return;
+  }
   const g = { id: uid('g'), name: n, subject: f.gsubj, desc: (f.gdesc || '').trim() || 'Gruppo di studio.', privacy: f.gpriv, members: [nick()], posts: [], threads: [], tasks: [] };
   S.groups.unshift(g); S.modal = null; S.form = {}; S.groupId = g.id; S.groupTab = 'posts'; S.socialTab = 'mine'; S.anim = true; render(); toast('Gruppo creato.');
 };
@@ -2673,7 +2725,7 @@ function groupView() {
   const g = grp(), tabs = [['posts', 'Contenuti'], ['threads', 'Discussioni'], ['work', 'Lavori di gruppo'], ['members', 'Membri e sicurezza']];
   const body = { posts: postsTab, threads: threadsTab, work: workTab, members: membersTab }[S.groupTab](g);
   return '<div class="row" style="margin-bottom:12px"><button class="btn ghost sm" data-a="g-back">' + ic('back', 's') + 'Tutti i gruppi</button></div>' +
-    pageHead(g.name, esc(g.subject) + ' · ' + (g.privacy === 'private' ? 'Gruppo privato' : 'Gruppo pubblico') + ' · solo su questo dispositivo') + '<p class="sub" style="margin:-8px 0 14px">' + esc(g.desc) + '</p>' +
+    pageHead(g.name, esc(g.subject) + ' · ' + (g.privacy === 'private' ? 'Gruppo privato' : 'Gruppo pubblico') + (socialOnline() ? ' · online' : ' · solo su questo dispositivo')) + '<p class="sub" style="margin:-8px 0 14px">' + esc(g.desc) + '</p>' +
     '<div style="margin-bottom:14px">' + tabsHtml(tabs, S.groupTab, 'gtab', '', 'Sezioni del gruppo') + '</div>' + body;
 }
 A.gtab = el => { S.groupTab = el.dataset.t; render(); };
@@ -2705,11 +2757,16 @@ MODALS.post = () => ({
   title: 'Nuovo appunto', body: '<div class="banner warn">' + ic('shield') + '<div>Non scrivere dati personali e non condividere risposte di verifiche.</div></div>' + field('ptitle', 'Titolo') + field('pbody', 'Appunti', { area: true, rows: 7, max: 2000 }),
   foot: '<button class="btn line" data-a="close">Annulla</button><button class="btn" data-a="post-save">Pubblica</button>'
 });
-A['post-save'] = () => {
+A['post-save'] = async () => {
   const f = S.form, g = grp(); S.errors = {}; const t = (f.ptitle || '').trim(), b = (f.pbody || '').trim();
   if (!t) S.errors.ptitle = 'Scrivi un titolo.'; else if (t.length > 80) S.errors.ptitle = 'Massimo 80 caratteri.';
   if (!b) S.errors.pbody = 'Scrivi qualcosa negli appunti.'; else { const e = checkPII(t, b); if (e) S.errors.pbody = e; }
   if (Object.keys(S.errors).length) { render(); return; }
+  if (socialOnline()) {
+    S.modal = null; S.form = {}; render();
+    await socialMut(() => sb('posts', 'POST', { group_id: g.id, author_id: currentUid(), author_name: nick(), type: 'note', title: t, body: b }));
+    return;
+  }
   pushPost(g, { type: 'note', title: t, body: b }); S.modal = null; S.form = {}; render(); toast('Appunto pubblicato.');
 };
 const mapNodes = () => (S.form.mnodes || '').split('\n').map(x => x.trim()).filter(Boolean);
@@ -2719,22 +2776,28 @@ MODALS.map = () => { const n = mapNodes(), ok = (S.form.mcenter || '').trim() &&
     '<div><button class="btn line sm" data-a="map-prev">Mostra anteprima</button></div>' + (ok && S.form.prev ? mapSvg(S.form.mcenter.trim(), n) : ''),
   foot: '<button class="btn line" data-a="close">Annulla</button><button class="btn" data-a="map-save">Pubblica</button>' }; };
 A['map-prev'] = () => { S.form.prev = true; if (!((S.form.mcenter || '').trim() && mapNodes().length >= 2 && mapNodes().length <= 8)) toast('Servono un concetto centrale e da 2 a 8 rami.'); render(); };
-A['map-save'] = () => {
+A['map-save'] = async () => {
   const f = S.form, g = grp(); S.errors = {}; const t = (f.mtitle || '').trim(), c = (f.mcenter || '').trim(), n = mapNodes();
   if (!t) S.errors.mtitle = 'Scrivi un titolo.'; if (!c) S.errors.mcenter = 'Scrivi il concetto centrale.';
   if (n.length < 2 || n.length > 8) S.errors.mnodes = 'Inserisci da 2 a 8 concetti, uno per riga.'; else { const e = checkPII(t, c, n.join(' ')); if (e) S.errors.mnodes = e; }
   if (Object.keys(S.errors).length) { render(); return; }
+  if (socialOnline()) {
+    S.modal = null; S.form = {}; render();
+    await socialMut(() => sb('posts', 'POST', { group_id: g.id, author_id: currentUid(), author_name: nick(), type: 'map', title: t, body: '', center: c, nodes: n }));
+    return;
+  }
   pushPost(g, { type: 'map', title: t, center: c, nodes: n }); S.modal = null; S.form = {}; render(); toast('Mappa pubblicata.');
 };
-A['cmt-add'] = el => {
+A['cmt-add'] = async el => {
   const p = grp().posts.find(x => x.id === el.dataset.id), v = (S.form['c_' + p.id] || '').trim();
   if (!v) { toast('Scrivi un commento.'); return; }
   if (v.length > 300) { toast('Massimo 300 caratteri.'); return; }
   if (checkPII(v)) { toast('Non inserire contatti o link nei commenti.'); return; }
+  if (socialOnline()) { S.form['c_' + p.id] = ''; render(); await socialMut(() => sb('post_comments', 'POST', { post_id: p.id, author_id: currentUid(), author_name: nick(), text: v })); return; }
   p.comments.push({ id: uid('c'), author: nick(), text: v }); S.form['c_' + p.id] = ''; render();
 };
-A['post-hide'] = el => { const p = grp().posts.find(x => x.id === el.dataset.id); p.hidden = !p.hidden; render(); };
-A['post-del'] = el => { const g = grp(), i = g.posts.findIndex(p => p.id === el.dataset.id), p = g.posts[i]; g.posts.splice(i, 1); render(); toast('Contenuto eliminato.', () => { g.posts.splice(i, 0, p); render(); }); };
+A['post-hide'] = async el => { const p = grp().posts.find(x => x.id === el.dataset.id); if (socialOnline()) { await socialMut(() => sb('posts?id=eq.' + p.id, 'PATCH', { hidden: !p.hidden })); return; } p.hidden = !p.hidden; render(); };
+A['post-del'] = async el => { const g = grp(), i = g.posts.findIndex(p => p.id === el.dataset.id), p = g.posts[i]; if (socialOnline()) { await socialMut(() => sb('posts?id=eq.' + p.id, 'DELETE')); return; } g.posts.splice(i, 1); render(); toast('Contenuto eliminato.', () => { g.posts.splice(i, 0, p); render(); }); };
 
 /* discussioni */
 function threadsTab(g) {
@@ -2742,25 +2805,31 @@ function threadsTab(g) {
   const list = g.threads.slice().sort((a, b) => b.at - a.at).map(t => '<div class="card thread"><div><h3 class="h3">' + esc(t.title) + '</h3><div class="small muted">' + esc(t.author) + ' · ' + dtStr(t.at) + '</div></div><p style="white-space:pre-wrap">' + esc(t.body) + '</p>' +
     t.replies.map(r => '<div class="reply"><b class="small">' + esc(r.author) + '</b><span>' + esc(r.text) + '</span></div>').join('') +
     '<div class="row"><input class="inp" style="flex:1" data-f="r_' + t.id + '" id="f-r_' + t.id + '" placeholder="Scrivi una risposta" aria-label="Risposta a ' + esc(t.title) + '" value="' + esc(S.form['r_' + t.id] || '') + '"><button class="btn line sm" data-a="th-reply" data-id="' + t.id + '">Rispondi</button></div>' +
-    '<div class="row wrap"><button class="chip react" aria-pressed="' + t.likes.includes(nick()) + '" data-a="th-like" data-id="' + t.id + '">' + ic('star', 's') + 'Utile · ' + t.likes.length + '</button><button class="btn ghost sm" data-a="th-del" data-id="' + t.id + '">' + ic('trash', 's') + 'Elimina</button></div></div>').join('');
+    '<div class="row wrap"><button class="chip react" aria-pressed="' + t.likes.includes(likeKey()) + '" data-a="th-like" data-id="' + t.id + '">' + ic('star', 's') + 'Utile · ' + t.likes.length + '</button><button class="btn ghost sm" data-a="th-del" data-id="' + t.id + '">' + ic('trash', 's') + 'Elimina</button></div></div>').join('');
   return bar + '<div class="stack">' + (list || '<div class="card">' + empty('msg', 'Nessuna discussione', 'Apri una domanda o un tema da affrontare insieme.') + '</div>') + '</div>';
 }
 A['th-new'] = () => openModal('thread', {}, { ttl: '', tbody: '' });
 MODALS.thread = () => ({ title: 'Nuova discussione', body: field('ttl', 'Domanda o tema') + field('tbody', 'Dettagli', { area: true, rows: 5, max: 800 }), foot: '<button class="btn line" data-a="close">Annulla</button><button class="btn" data-a="th-save">Pubblica</button>' });
-A['th-save'] = () => {
+A['th-save'] = async () => {
   const f = S.form, g = grp(); S.errors = {}; const t = (f.ttl || '').trim(), b = (f.tbody || '').trim();
   if (!t) S.errors.ttl = 'Scrivi la domanda.'; else if (t.length > 100) S.errors.ttl = 'Massimo 100 caratteri.';
   const e = checkPII(t, b); if (e) S.errors.tbody = e;
   if (Object.keys(S.errors).length) { render(); return; }
+  if (socialOnline()) {
+    S.modal = null; S.form = {}; render();
+    await socialMut(() => sb('threads', 'POST', { group_id: g.id, author_id: currentUid(), author_name: nick(), title: t, body: b }));
+    return;
+  }
   g.threads.push({ id: uid('t'), title: t, body: b, author: nick(), at: NOW(), replies: [], likes: [] }); S.modal = null; S.form = {}; render(); toast('Discussione aperta.');
 };
-A['th-reply'] = el => {
+A['th-reply'] = async el => {
   const t = grp().threads.find(x => x.id === el.dataset.id), v = (S.form['r_' + t.id] || '').trim();
   if (!v) { toast('Scrivi una risposta.'); return; } if (v.length > 400) { toast('Massimo 400 caratteri.'); return; } if (checkPII(v)) { toast('Non inserire contatti o link.'); return; }
+  if (socialOnline()) { S.form['r_' + t.id] = ''; render(); await socialMut(() => sb('thread_replies', 'POST', { thread_id: t.id, author_id: currentUid(), author_name: nick(), text: v })); return; }
   t.replies.push({ id: uid('r'), author: nick(), text: v }); S.form['r_' + t.id] = ''; render();
 };
-A['th-like'] = el => { const t = grp().threads.find(x => x.id === el.dataset.id), i = t.likes.indexOf(nick()); if (i < 0) t.likes.push(nick()); else t.likes.splice(i, 1); render(); };
-A['th-del'] = el => { const g = grp(), i = g.threads.findIndex(t => t.id === el.dataset.id), t = g.threads[i]; g.threads.splice(i, 1); render(); toast('Discussione eliminata.', () => { g.threads.splice(i, 0, t); render(); }); };
+A['th-like'] = async el => { const t = grp().threads.find(x => x.id === el.dataset.id), k = likeKey(), i = t.likes.indexOf(k); if (socialOnline()) { await socialMut(() => i < 0 ? sb('thread_likes', 'POST', { thread_id: t.id, user_id: k }) : sb('thread_likes?thread_id=eq.' + t.id + '&user_id=eq.' + k, 'DELETE')); return; } if (i < 0) t.likes.push(k); else t.likes.splice(i, 1); render(); };
+A['th-del'] = async el => { const g = grp(), i = g.threads.findIndex(t => t.id === el.dataset.id), t = g.threads[i]; if (socialOnline()) { await socialMut(() => sb('threads?id=eq.' + t.id, 'DELETE')); return; } g.threads.splice(i, 1); render(); toast('Discussione eliminata.', () => { g.threads.splice(i, 0, t); render(); }); };
 
 /* lavori di gruppo */
 const KCOLS = ['Da fare', 'In corso', 'Fatto'];
@@ -2769,25 +2838,30 @@ function workTab(g) {
 }
 A['task-new'] = () => openModal('task', {}, { ttitle: '' });
 MODALS.task = () => ({ cls: 'narrow', title: 'Nuovo compito di gruppo', body: field('ttitle', 'Cosa va fatto?'), foot: '<button class="btn line" data-a="close">Annulla</button><button class="btn" data-a="task-save">Aggiungi</button>' });
-A['task-save'] = () => {
+A['task-save'] = async () => {
   const g = grp(), t = (S.form.ttitle || '').trim(); S.errors = {};
   if (!t) S.errors.ttitle = 'Scrivi cosa va fatto.'; else if (t.length > 80) S.errors.ttitle = 'Massimo 80 caratteri.';
   if (Object.keys(S.errors).length) { render(); return; }
+  if (socialOnline()) {
+    S.modal = null; S.form = {}; render();
+    await socialMut(() => sb('tasks', 'POST', { group_id: g.id, author_id: currentUid(), title: t, col: 0 }));
+    return;
+  }
   g.tasks.push({ id: uid('k'), title: t, col: 0 }); S.modal = null; S.form = {}; render();
 };
-A['task-mv'] = el => { const t = grp().tasks.find(x => x.id === el.dataset.id); t.col = Math.max(0, Math.min(2, t.col + +el.dataset.d)); render(); };
-A['task-del'] = el => { const g = grp(), i = g.tasks.findIndex(x => x.id === el.dataset.id), t = g.tasks[i]; g.tasks.splice(i, 1); render(); toast('Compito eliminato.', () => { g.tasks.splice(i, 0, t); render(); }); };
+A['task-mv'] = async el => { const t = grp().tasks.find(x => x.id === el.dataset.id), col = Math.max(0, Math.min(2, t.col + +el.dataset.d)); if (socialOnline()) { await socialMut(() => sb('tasks?id=eq.' + t.id, 'PATCH', { col })); return; } t.col = col; render(); };
+A['task-del'] = async el => { const g = grp(), i = g.tasks.findIndex(x => x.id === el.dataset.id), t = g.tasks[i]; if (socialOnline()) { await socialMut(() => sb('tasks?id=eq.' + t.id, 'DELETE')); return; } g.tasks.splice(i, 1); render(); toast('Compito eliminato.', () => { g.tasks.splice(i, 0, t); render(); }); };
 
 /* membri e sicurezza */
 function membersTab(g) {
-  return '<div class="grid g2"><div class="card"><h3 class="h3">Membri (' + g.members.length + ')</h3>' + g.members.map(m => '<div class="todo"><span class="avatar">' + esc(m.charAt(0).toUpperCase()) + '</span><div class="grow"><b>' + esc(m) + '</b> <span class="pill blue">Tu</span> <span class="pill">Amministratore</span></div></div>').join('') +
+  return '<div class="grid g2"><div class="card"><h3 class="h3">Membri (' + g.members.length + ')</h3>' + g.members.map((m, i) => '<div class="todo"><span class="avatar">' + esc(m.charAt(0).toUpperCase()) + '</span><div class="grow"><b>' + esc(m) + '</b> ' + (m === nick() ? '<span class="pill blue">Tu</span> ' : '') + (i === 0 ? '<span class="pill">Amministratore</span>' : '') + '</div></div>').join('') +
     '<p class="small muted" style="margin-top:10px">Inviti e richieste di accesso richiedono un backend. Non ci sono messaggi privati.</p><div style="margin-top:10px"><button class="btn bad sm" data-a="g-del">' + ic('trash', 's') + 'Elimina il gruppo</button></div></div>' +
     '<div class="card"><h3 class="h3">Sicurezza del gruppo</h3><div class="stack" style="gap:8px;margin-top:8px">' +
     [['ok', 'Filtro dati personali', 'Attivo: email, telefoni e link vengono bloccati nei contenuti.'], ['ok', 'Solo il nome', 'Attivo: nessun cognome, scuola o foto.'], ['off', 'Segnalazioni e moderatori', 'Non attivo: servono altri utenti reali e un backend con moderazione umana.'], ['off', 'Controlli per minorenni', 'Non attivo: serve la verifica del consenso del genitore lato server.']].map(x => '<div class="row" style="align-items:flex-start"><span class="pill ' + x[0] + '" style="flex:none">' + (x[0] === 'ok' ? 'Attivo' : 'Mancante') + '</span><div><b class="small">' + x[1] + '</b><div class="small muted">' + x[2] + '</div></div></div>').join('') + '</div></div></div>';
 }
 A['g-del'] = () => openModal('leave');
 MODALS.leave = () => ({ cls: 'narrow', title: 'Eliminare il gruppo?', body: '<p>Il gruppo e tutti i suoi contenuti, discussioni e compiti verranno eliminati.</p>', foot: '<button class="btn line" data-a="close">Annulla</button><button class="btn bad-fill" data-a="leave-go">Elimina</button>' });
-A['leave-go'] = () => { const g = grp(); S.groups = S.groups.filter(x => x !== g); S.modal = null; S.groupId = null; render(); toast('Gruppo eliminato.'); };
+A['leave-go'] = async () => { const g = grp(); if (socialOnline()) { S.modal = null; render(); await socialMut(() => sb('groups?id=eq.' + g.id, 'DELETE')); S.groupId = null; render(); toast('Gruppo eliminato.'); return; } S.groups = S.groups.filter(x => x !== g); S.modal = null; S.groupId = null; render(); toast('Gruppo eliminato.'); };
 
 /* condividere un riassunto dell'assistente in un gruppo */
 A['share-msg'] = el => {
@@ -2796,8 +2870,13 @@ A['share-msg'] = el => {
   openModal('share', { i: +el.dataset.i }, { gid: S.groups[0].id });
 };
 MODALS.share = () => ({ cls: 'narrow', title: 'Condividi in un gruppo', body: '<p class="sub">Verrà pubblicato come appunto nel gruppo scelto.</p>' + field('gid', 'Gruppo', { select: S.groups.map(g => [g.id, g.name]) }), foot: '<button class="btn line" data-a="close">Annulla</button><button class="btn" data-a="share-go">Condividi</button>' });
-A['share-go'] = () => {
+A['share-go'] = async () => {
   const m = activeConv().msgs[S.modal.i], g = S.groups.find(x => x.id === S.form.gid);
+  if (socialOnline()) {
+    S.modal = null; S.form = {}; render();
+    await socialMut(() => sb('posts', 'POST', { group_id: g.id, author_id: currentUid(), author_name: nick(), type: 'note', title: m.share.title, body: m.share.text }));
+    return;
+  }
   pushPost(g, { type: 'note', title: m.share.title, body: m.share.text }); S.modal = null; S.form = {}; render(); toast('Condiviso in ' + g.name + '.');
 };
 
