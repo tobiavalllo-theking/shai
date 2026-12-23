@@ -116,10 +116,10 @@ create policy "members_select" on public.group_members for select to authenticat
   using (user_id = auth.uid() or public.is_group_member(group_id));
 drop policy if exists "members_insert" on public.group_members;
 create policy "members_insert" on public.group_members for insert to authenticated
-  with check (user_id = auth.uid() and (
-    (role = 'owner' and exists (select 1 from public.groups g where g.id = group_id and g.owner_id = auth.uid()))
-    or (role = 'member' and (exists (select 1 from public.groups g where g.id = group_id and g.visibility = 'public') or public.is_group_member(group_id)))
-  ));
+  with check (
+    exists (select 1 from public.groups g where g.id = group_id and g.owner_id = auth.uid())
+    or (user_id = auth.uid() and role = 'member' and (exists (select 1 from public.groups g where g.id = group_id and g.visibility = 'public') or public.is_group_member(group_id)))
+  );
 drop policy if exists "members_delete" on public.group_members;
 create policy "members_delete" on public.group_members for delete to authenticated
   using (user_id = auth.uid() or exists (select 1 from public.groups g where g.id = group_id and g.owner_id = auth.uid()));
