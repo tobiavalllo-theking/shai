@@ -2652,14 +2652,15 @@ async function socialSync() {
   if (!socialOnline() || S.socialBusy) return;
   S.socialBusy = true;
   try {
-    const [gs, ms, ps, cs, ts, rs, ls, ks] = await Promise.all([
+    const [gs, ms, ps, cs, ts, rs, ls, ks, rq] = await Promise.all([
       sb('groups?select=*', 'GET'), sb('group_members?select=*', 'GET'), sb('posts?select=*', 'GET'), sb('post_comments?select=*', 'GET'),
-      sb('threads?select=*', 'GET'), sb('thread_replies?select=*', 'GET'), sb('thread_likes?select=*', 'GET'), sb('tasks?select=*', 'GET')
+      sb('threads?select=*', 'GET'), sb('thread_replies?select=*', 'GET'), sb('thread_likes?select=*', 'GET'), sb('tasks?select=*', 'GET'), sb('group_requests?select=*', 'GET')
     ]);
     const uid = currentUid();
     S.groups = gs.map(g => ({
       id: g.id, name: g.name, subject: g.subject || '', desc: g.description || '', privacy: g.visibility, owner: g.owner_id,
       mine: ms.some(m => m.group_id === g.id && m.user_id === uid),
+      requests: rq.filter(r => r.group_id === g.id),
       members: ms.filter(m => m.group_id === g.id).map(m => m.member_name || '?'),
       posts: ps.filter(p => p.group_id === g.id).map(p => ({ id: p.id, author: p.author_name, at: new Date(p.created_at), comments: [], hidden: p.hidden, type: p.type, title: p.title, body: p.body, center: p.center, nodes: p.nodes })),
       threads: ts.filter(t => t.group_id === g.id).map(t => ({ id: t.id, title: t.title, body: t.body, author: t.author_name, at: new Date(t.created_at), replies: [], likes: [] })),
@@ -2673,11 +2674,30 @@ async function socialSync() {
 }
 async function socialMut(fn) { try { await fn(); await socialSync(); } catch (e) { toast('Social: ' + e.message); } }
 function exploreOnline() {
-  const q = (S.gfilter || '').toLowerCase();
-  const pubs = S.groups.filter(g => g.privacy !== 'private' && (!q || (g.name + ' ' + g.subject).toLowerCase().includes(q)));
-  const cards = pubs.map(g => '<div class="card gcard hover"><div class="gt"><span class="gicon">' + ic('users') + '</span><div class="grow"><h3 class="h3">' + esc(g.name) + '</h3><div class="small muted">' + esc(g.subject) + '</div></div></div><div class="row wrap">' + (g.mine ? '<button class="btn sm" data-a="g-open" data-id="' + g.id + '">Apri</button>' : '<button class="btn sm" data-a="g-join" data-id="' + g.id + '">Entra</button>') + '</div></div>').join('');
-  return '<div class="field" style="max-width:360px;margin-bottom:14px"><label for="f-gfilter">Cerca un gruppo</label><input id="f-gfilter" data-f="gfilter" value="' + esc(S.gfilter || '') + '" placeholder="Nome o materia"></div>' + (cards ? '<div class="grid g3">' + cards + '</div>' : '<div class="card">' + empty('globe', 'Nessun gruppo pubblico', 'Crea tu il primo gruppo pubblico.') + '</div>');
+  const q = (S.gfilter || '').toLowerCase(), uid = currentUid();
+  const list = S.groups.filter(g => !q || (g.name + ' ' + g.subject).toLowerCase().includes(q));
+  const cards = list.map(g => {
+    let action;
+    if (g.mine) action = '<button class="btn sm" data-a="g-open" data-id="' + g.id + '">Apri</button>';
+    else if (g.privacy !== 'private') action = '<button class="btn sm" data-a="g-join" data-id="' + g.id + '">Entra</button>';
+    else {
+      const req = (g.requests || []).find(r => r.user_id === uid && r.status === 'pending');
+      action = req ? '<button class="btn line sm" disabled>Richiesta inviata</button>' : '<button class="btn sm" data-a="g-request" data-id="' + g.id + '">Richiedi accesso</button>';
+    }
+    return '<div class="card gcard hover"><div class="gt"><span class="gicon' + (g.privacy === 'private' ? ' private' : '') + '">' + ic(g.privacy === 'private' ? 'lock' : 'users') + '</span><div class="grow"><h3 class="h3">' + esc(g.name) + '</h3><div class="small muted">' + esc(g.subject) + (g.privacy === 'private' ? ' · Privato' : '') + '</div></div></div><div class="row wrap">' + action + '</div></div>';
+  }).join('');
+  return '<div class="field" style="max-width:360px;margin-bottom:14px"><label for="f-gfilter">Cerca un gruppo</label><input id="f-gfilter" data-f="gfilter" value="' + esc(S.gfilter || '') + '" placeholder="Nome o materia"></div>' + (cards ? '<div class="grid g3">' + cards + '</div>' : '<div class="card">' + empty('globe', 'Nessun gruppo trovato', 'Prova un\'altra ricerca o crea un gruppo.') + '</div>');
 }
+A['g-request'] = el => { if (socialOnline()) socialMut(() => sb('group_requests', 'POST', { group_id: el.dataset.id, user_id: currentUid(), requester_name: nick(), status: 'pending' })); };
+A['g-accept'] = async el => {
+  if (!socialOnline()) return;
+  const r = (grp().requests || []).find(x => x.id === el.dataset.id); if (!r) return;
+  await socialMut(async () => {
+    await sb('group_requests?id=eq.' + r.id, 'PATCH', { status: 'accepted' });
+    await sb('group_members', 'POST', { group_id: r.group_id, user_id: r.user_id, role: 'member', member_name: r.requester_name });
+  });
+};
+A['g-reject'] = async el => { if (socialOnline()) await socialMut(() => sb('group_requests?id=eq.' + el.dataset.id, 'PATCH', { status: 'rejected' })); };
 A['g-join'] = el => { if (socialOnline()) socialMut(() => sb('group_members', 'POST', { group_id: el.dataset.id, user_id: currentUid(), role: 'member', member_name: nick() })); };
 
 VIEWS.social = function () {
@@ -2733,13 +2753,13 @@ A['group-save'] = async () => {
 };
 
 function groupView() {
-  const g = grp(), tabs = [['posts', 'Contenuti'], ['threads', 'Discussioni'], ['work', 'Lavori di gruppo'], ['members', 'Membri e sicurezza']];
-  const body = { posts: postsTab, threads: threadsTab, work: workTab, members: membersTab }[S.groupTab](g);
+  const g = grp(), tabs = [['posts', 'Contenuti'], ['threads', 'Discussioni'], ['work', 'Lavori di gruppo'], ['files', 'Materiali'], ['members', 'Membri e sicurezza']];
+  const body = { posts: postsTab, threads: threadsTab, work: workTab, files: filesTab, members: membersTab }[S.groupTab](g);
   return '<div class="row" style="margin-bottom:12px"><button class="btn ghost sm" data-a="g-back">' + ic('back', 's') + 'Tutti i gruppi</button></div>' +
     pageHead(g.name, esc(g.subject) + ' · ' + (g.privacy === 'private' ? 'Gruppo privato' : 'Gruppo pubblico') + (socialOnline() ? ' · online' : ' · solo su questo dispositivo')) + '<p class="sub" style="margin:-8px 0 14px">' + esc(g.desc) + '</p>' +
     '<div style="margin-bottom:14px">' + tabsHtml(tabs, S.groupTab, 'gtab', '', 'Sezioni del gruppo') + '</div>' + body;
 }
-A.gtab = el => { S.groupTab = el.dataset.t; render(); };
+A.gtab = el => { S.groupTab = el.dataset.t; render(); if (el.dataset.t === 'files' && socialOnline()) loadGroupFiles(S.groupId); };
 const checkPII = (...t) => PII.test(t.join(' ')) ? 'Sembra contenere un\'email, un telefono o un link: toglilo per proteggere la tua privacy.' : null;
 const dtStr = d => dayShort(d) + ' ' + hhmm(d);
 
@@ -2863,10 +2883,47 @@ A['task-save'] = async () => {
 A['task-mv'] = async el => { const t = grp().tasks.find(x => x.id === el.dataset.id), col = Math.max(0, Math.min(2, t.col + +el.dataset.d)); if (socialOnline()) { await socialMut(() => sb('tasks?id=eq.' + t.id, 'PATCH', { col })); return; } t.col = col; render(); };
 A['task-del'] = async el => { const g = grp(), i = g.tasks.findIndex(x => x.id === el.dataset.id), t = g.tasks[i]; if (socialOnline()) { await socialMut(() => sb('tasks?id=eq.' + t.id, 'DELETE')); return; } g.tasks.splice(i, 1); render(); toast('Compito eliminato.', () => { g.tasks.splice(i, 0, t); render(); }); };
 
+/* materiali dei gruppi (Storage Supabase) */
+function filesTab(g) {
+  const files = (S.groupFiles && S.groupFiles[g.id]) || [];
+  return (socialOnline() ? '<div style="margin-bottom:14px"><label class="btn"> ' + ic('up', 's') + ' Carica materiale<input type="file" id="f-group-file" data-g="' + g.id + '" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt" hidden></label></div>' : '<div class="banner info" style="margin-bottom:14px">' + ic('info') + '<div>I materiali online richiedono l\'account online.</div></div>') +
+    '<div class="stack">' + (files.length ? files.map(f => '<div class="card"><div class="row between wrap"><div><b>' + esc(f.name) + '</b><div class="small muted">' + (f.created_at ? dtStr(new Date(f.created_at)) : '') + '</div></div>' + (socialOnline() ? '<button class="btn line sm" data-a="file-dl" data-id="' + g.id + '" data-name="' + esc(f.name) + '">Scarica</button>' : '') + '</div></div>').join('') : '<div class="card">' + empty('file', 'Nessun materiale', 'Carica PDF, immagini o documenti da condividere con il gruppo.') + '</div>') + '</div>';
+}
+async function loadGroupFiles(gid) {
+  if (!socialOnline() || !gid) return;
+  try {
+    const r = await fetch(SHAI_CONFIG.supabaseUrl.replace(/\/$/, '') + '/storage/v1/object/list/group-files', { method: 'POST', headers: { apikey: SHAI_CONFIG.supabaseAnonKey, Authorization: 'Bearer ' + Backend.token(), 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: gid, limit: 100 }) });
+    if (!r.ok) throw new Error('Errore ' + r.status);
+    const items = await r.json();
+    S.groupFiles = Object.assign({}, S.groupFiles, { [gid]: items.filter(x => x.id).map(x => ({ name: x.name, created_at: x.created_at })) });
+    render();
+  } catch (e) { toast('Materiali non disponibili: ' + e.message); }
+}
+async function uploadGroupFile(gid, f) {
+  if (!f || !socialOnline() || !gid) return;
+  try {
+    const r = await fetch(SHAI_CONFIG.supabaseUrl.replace(/\/$/, '') + '/storage/v1/object/group-files/' + gid + '/' + encodeURIComponent(f.name), { method: 'POST', headers: { apikey: SHAI_CONFIG.supabaseAnonKey, Authorization: 'Bearer ' + Backend.token(), 'Content-Type': f.type || 'application/octet-stream', 'x-upsert': 'true' }, body: f });
+    if (!r.ok) { let d = null; try { d = await r.json(); } catch (e) { /* no json */ } throw new Error((d && d.message) || ('Errore ' + r.status)); }
+    toast('Materiale caricato.'); await loadGroupFiles(gid);
+  } catch (e) { toast('Caricamento non riuscito: ' + e.message); }
+}
+A['file-dl'] = async el => {
+  if (!socialOnline()) return;
+  try {
+    const r = await fetch(SHAI_CONFIG.supabaseUrl.replace(/\/$/, '') + '/storage/v1/object/sign/group-files/' + el.dataset.id + '/' + encodeURIComponent(el.dataset.name), { method: 'POST', headers: { apikey: SHAI_CONFIG.supabaseAnonKey, Authorization: 'Bearer ' + Backend.token(), 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 3600 }) });
+    if (!r.ok) throw new Error('Errore ' + r.status);
+    const d = await r.json();
+    window.open(SHAI_CONFIG.supabaseUrl.replace(/\/$/, '') + '/storage/v1' + d.signedURL, '_blank');
+  } catch (e) { toast('Download non riuscito: ' + e.message); }
+};
+
 /* membri e sicurezza */
 function membersTab(g) {
+  const isOwner = socialOnline() && g.owner === currentUid();
+  const reqs = (g.requests || []).filter(r => r.status === 'pending');
   return '<div class="grid g2"><div class="card"><h3 class="h3">Membri (' + g.members.length + ')</h3>' + g.members.map((m, i) => '<div class="todo"><span class="avatar">' + esc(m.charAt(0).toUpperCase()) + '</span><div class="grow"><b>' + esc(m) + '</b> ' + (m === nick() ? '<span class="pill blue">Tu</span> ' : '') + (i === 0 ? '<span class="pill">Amministratore</span>' : '') + '</div></div>').join('') +
-    '<p class="small muted" style="margin-top:10px">Inviti e richieste di accesso richiedono un backend. Non ci sono messaggi privati.</p><div style="margin-top:10px"><button class="btn bad sm" data-a="g-del">' + ic('trash', 's') + 'Elimina il gruppo</button></div></div>' +
+    (isOwner && reqs.length ? '<h3 class="h3" style="margin-top:14px">Richieste di accesso (' + reqs.length + ')</h3>' + reqs.map(r => '<div class="row between" style="padding:6px 0"><span>' + esc(r.requester_name || 'Studente') + '</span><span class="row" style="gap:4px"><button class="btn sm" data-a="g-accept" data-id="' + r.id + '">Accetta</button><button class="btn line sm" data-a="g-reject" data-id="' + r.id + '">Rifiuta</button></span></div>').join('') : '') +
+    '<p class="small muted" style="margin-top:10px">Inviti e richieste di accesso richiedono un backend. Non ci sono messaggi privati.</p><div style="margin-top:10px"><button class="btn bad sm" data-a="g-del">' + ic('trash', 's') + 'Elimina il gruppo</button></div></div></div>' +
     '<div class="card"><h3 class="h3">Sicurezza del gruppo</h3><div class="stack" style="gap:8px;margin-top:8px">' +
     [['ok', 'Filtro dati personali', 'Attivo: email, telefoni e link vengono bloccati nei contenuti.'], ['ok', 'Solo il nome', 'Attivo: nessun cognome, scuola o foto.'], ['off', 'Segnalazioni e moderatori', 'Non attivo: servono altri utenti reali e un backend con moderazione umana.'], ['off', 'Controlli per minorenni', 'Non attivo: serve la verifica del consenso del genitore lato server.']].map(x => '<div class="row" style="align-items:flex-start"><span class="pill ' + x[0] + '" style="flex:none">' + (x[0] === 'ok' ? 'Attivo' : 'Mancante') + '</span><div><b class="small">' + x[1] + '</b><div class="small muted">' + x[2] + '</div></div></div>').join('') + '</div></div></div>';
 }
@@ -3095,7 +3152,7 @@ render();
     r.onload = () => { S.attach = { name: f.name, url: r.result, file: f }; render(); };
     r.readAsDataURL(f);
   }
-  document.addEventListener('change', e => { if (/^f-(cam|gal|file)$/.test(e.target.id)) attach(e.target.files[0]); });
+  document.addEventListener('change', e => { if (e.target.id === 'f-group-file') { uploadGroupFile(e.target.dataset.g, e.target.files[0]); e.target.value = ''; return; } if (/^f-(cam|gal|file)$/.test(e.target.id)) attach(e.target.files[0]); });
   const chat0 = assistantView;
   assistantView = () => {
     const pick = (id, icon, label, more) => '<label class="btn line sm">' + ic(icon, 's') + '<span>' + label + '</span><input type="file" id="' + id + '" ' + more + ' hidden></label>';

@@ -95,9 +95,11 @@ alter table public.thread_likes enable row level security;
 alter table public.tasks enable row level security;
 
 -- groups
+-- Discovery: tutti gli utenti autenticati vedono l'elenco dei gruppi (privati inclusi),
+-- ma i contenuti (posts, thread, task) restano visibles solo ai membri via RLS.
 drop policy if exists "groups_select" on public.groups;
 create policy "groups_select" on public.groups for select to authenticated
-  using (visibility = 'public' or owner_id = auth.uid() or public.is_group_member(id));
+  using (true);
 drop policy if exists "groups_insert" on public.groups;
 create policy "groups_insert" on public.groups for insert to authenticated
   with check (owner_id = auth.uid());
@@ -193,3 +195,42 @@ create policy "tasks_update" on public.tasks for update to authenticated
 drop policy if exists "tasks_delete" on public.tasks;
 create policy "tasks_delete" on public.tasks for delete to authenticated
   using (author_id = auth.uid() or exists (select 1 from public.groups g where g.id = group_id and g.owner_id = auth.uid()));
+
+-- ===== Richieste di accesso ai gruppi privati =====
+
+create table if not exists public.group_requests (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  requester_name text not null default '',
+  status text not null default 'pending' check (status in ('pending','accepted','rejected')),
+  created_at timestamptz not null default now()
+);
+
+alter table public.group_requests enable row level security;
+
+drop policy if exists "requests_select" on public.group_requests;
+create policy "requests_select" on public.group_requests for select to authenticated
+  using (user_id = auth.uid() or exists (select 1 from public.groups g where g.id = group_id and g.owner_id = auth.uid()));
+drop policy if exists "requests_insert" on public.group_requests;
+create policy "requests_insert" on public.group_requests for insert to authenticated
+  with check (user_id = auth.uid());
+drop policy if exists "requests_update" on public.group_requests;
+create policy "requests_update" on public.group_requests for update to authenticated
+  using (exists (select 1 from public.groups g where g.id = group_id and g.owner_id = auth.uid()))
+  with check (exists (select 1 from public.groups g where g.id = group_id and g.owner_id = auth.uid()));
+
+-- ===== Materiali dei gruppi (Storage privato) =====
+
+insert into storage.buckets (id, name, public) values ('group-files', 'group-files', false)
+on conflict (id) do nothing;
+
+drop policy if exists "group_files_select" on storage.objects;
+create policy "group_files_select" on storage.objects for select to authenticated
+  using (bucket_id = 'group-files' and public.is_group_member(((storage.foldername(name))[1])::uuid));
+drop policy if exists "group_files_insert" on storage.objects;
+create policy "group_files_insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'group-files' and public.is_group_member(((storage.foldername(name))[1])::uuid));
+drop policy if exists "group_files_delete" on storage.objects;
+create policy "group_files_delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'group-files' and exists (select 1 from public.groups g where g.id::text = (storage.foldername(name))[1] and g.owner_id = auth.uid()));
