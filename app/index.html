@@ -1544,7 +1544,7 @@ A['online-register'] = async () => {
   try {
     await Backend.signUp(f.email.trim().toLowerCase(), f.password, { name: f.name.trim(), grade: f.grade, school: (f.school || '').trim(), age_band: '14plus', privacy_version: LEGAL_VERSION, terms_version: LEGAL_VERSION, accepted_at: new Date().toISOString() });
     S.busy = false; S.authMode = 'login'; S.info = 'Account creato. Controlla la tua email per confermare, poi accedi.'; S.form = { email: f.email }; render();
-  } catch (e) { S.busy = false; S.banner = e.network ? e.message : (e.status === 422 || e.status === 400 ? 'Non è stato possibile creare l\'account. Controlla i dati o prova con un\'altra email.' : e.message); render(); }
+  } catch (e) { S.busy = false; S.banner = e.network ? e.message : (/rate limit/i.test(e.message) ? 'Troppi invii email recentti: Supabase ha bloccato temporaneamente l\'invio di email. Attendi un po\' e riprova, oppure usa il profilo locale.' : (e.status === 422 || e.status === 400 ? 'Non è stato possibile creare l\'account. Controlla i dati o prova con un\'altra email.' : e.message)); render(); }
 };
 A['online-login'] = async () => {
   const f = S.form; S.banner = null; S.errors = {};
@@ -3571,6 +3571,7 @@ Reinvia email di conferma|Resend confirmation email|||E-Mail-Bestätigung erneut
 Inserisci la tua email per reinviare la conferma.|Enter your email to resend the confirmation.|||Gib deine E-Mail-Adresse zum erneuten Senden der Bestätigung ein.|
 Se l'account esiste ed è in attesa di conferma, riceverai una nuova email.|If the account exists and is awaiting confirmation, you will receive a new email.|||Falls das Konto existiert und auf Bestätigung wartet, erhältst du eine neue E-Mail.|
 Eliminazione account non disponibile: esegui lo script supabase/delete-account.sql sul database Supabase.|Account deletion unavailable: run the supabase/delete-account.sql script on the Supabase database.|||Kontolöschung nicht verfügbar: führe das Skript supabase/delete-account.sql in der Supabase-Datenbank aus.|
+Troppi invii email recentti: Supabase ha bloccato temporaneamente l'invio di email. Attendi un po' e riprova, oppure usa il profilo locale.|Too many recent email sends: Supabase has temporarily blocked email delivery. Wait a while and try again, or use the local profile.|||Zu viele aktuelle E-Mail-Versende: Supabase hat den E-Mail-Versand vorübergehend blockiert. Warte eine Weile und versuche es erneut oder nutze das lokale Profil.|
 `.trim().split('\n').forEach(l => {
     const p = l.split('|');
     ['en', 'es', 'fr', 'de', 'pt'].forEach((c, i) => { if (p[i + 1]) I18N[c][p[0]] = p[i + 1]; });
