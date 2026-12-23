@@ -3128,14 +3128,6 @@ render();
     leave();
   };
   function leave() { force = false; clearTimeout(timer); clearTimeout(saveT); pending = null; lastSaved = ''; setSession(null); S = fresh(); S.authMode = 'login'; render(); }
-  const delete0 = A['delete-go'];
-  A['delete-go'] = async () => {
-    if (S.user.mode !== 'online') { delete0(); return; }
-    if ((S.form.del || '').trim().toUpperCase() !== 'ELIMINA') return;
-    clearTimeout(timer); clearTimeout(saveT); pending = null;
-    try { await db('DELETE', mine()); } catch (e) { toast('Eliminazione non riuscita. Riprova.'); return; }
-    leave(); toast('Dati eliminati.');
-  };
   const profile0 = VIEWS.profile;
   VIEWS.profile = () => {
     const on = S.user.mode === 'online', edit = '<button class="btn line sm" data-a="profile-edit">';
