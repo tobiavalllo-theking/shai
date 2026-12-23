@@ -1210,10 +1210,10 @@ const Backend = {
   async recover(email) { return this._post(SHAI_CONFIG.supabaseUrl + '/auth/v1/recover', { email }, this._h()); },
   async deleteUser() {
     try {
-      const res = await fetch(SHAI_CONFIG.supabaseUrl + '/auth/v1/user', { method: 'DELETE', headers: Object.assign({ apikey: SHAI_CONFIG.supabaseAnonKey }, this._auth()) });
-      if (!res.ok && res.status !== 204) {
+      const res = await fetch(SHAI_CONFIG.supabaseUrl.replace(/\/$/, '') + '/rest/v1/rpc/delete_own_account', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', apikey: SHAI_CONFIG.supabaseAnonKey }, this._auth()), body: '{}' });
+      if (!res.ok) {
         let data = null; try { data = await res.json(); } catch (e) { /* risposta non JSON */ }
-        const err = new Error((data && (data.msg || data.error_description || data.error)) || 'Eliminazione account non riuscita (' + res.status + ').'); err.status = res.status; throw err;
+        const err = new Error((data && (data.message || data.error)) || 'Eliminazione account non disponibile: esegui lo script supabase/delete-account.sql sul database Supabase.'); err.status = res.status; throw err;
       }
       this.setToken('');
     } catch (e) {
@@ -1221,6 +1221,7 @@ const Backend = {
       throw Object.assign(new Error('Impossibile contattare il server. Controlla la connessione e riprova.'), { network: true });
     }
   },
+  async resend(email) { return this._post(SHAI_CONFIG.supabaseUrl + '/auth/v1/resend', { email, type: 'signup' }, this._h()); },
   _auth() { return Backend.token() ? { Authorization: 'Bearer ' + Backend.token() } : {}; },
   async _req(method, path, body) {
     const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 60000), form = body instanceof FormData;
@@ -1487,7 +1488,7 @@ function authView() {
       '<button class="btn line full" data-a="auth-tab" data-t="local">Usa il profilo locale</button>';
   } else if (S.authMode === 'login') {
     body = '<div><h1 class="h1">Bentornato</h1><p class="sub" style="margin-top:4px">Accedi con il tuo account.</p></div>' + field('email', 'Email', { type: 'email', auto: 'email' }) + field('password', 'Password', { pw: true, auto: 'current-password' }) +
-      '<div style="text-align:right;margin:-4px 0 8px"><button type="button" class="lnk" data-a="forgot-pw">Password dimenticata?</button></div>' +
+      '<div class="row between" style="margin:-4px 0 8px"><button type="button" class="lnk" data-a="resend-confirm">Reinvia email di conferma</button><button type="button" class="lnk" data-a="forgot-pw">Password dimenticata?</button></div>' +
       (S.banner ? banner(esc(S.banner), 'bad') : '') + (S.info ? banner(esc(S.info), 'ok') : '') +
       '<button class="btn full" data-a="online-login"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? 'Accesso in corso…' : 'Accedi') + '</button><button class="btn line full" data-a="auth-mode" data-m="register">Crea un account</button>';
   } else {
@@ -1508,6 +1509,16 @@ A['forgot-pw'] = async () => {
   try {
     await Backend.recover(email);
     S.busy = false; S.info = 'Se esiste un account associato a questa email, riceverai un link per reimpostare la password.'; render();
+  } catch (e) { S.busy = false; S.banner = e.message; render(); }
+};
+A['resend-confirm'] = async () => {
+  const email = (S.form.email || '').trim();
+  if (!email) { S.banner = 'Inserisci la tua email per reinviare la conferma.'; S.info = null; render(); return; }
+  if (!Backend.authReady()) { S.banner = 'L\'account online non è ancora collegato al server.'; render(); return; }
+  S.busy = true; S.banner = null; S.info = null; render();
+  try {
+    await Backend.resend(email);
+    S.busy = false; S.info = 'Se l\'account esiste ed è in attesa di conferma, avrai ricevuto una nuova email.'; render();
   } catch (e) { S.busy = false; S.banner = e.message; render(); }
 };
 A.privacy = () => openModal('privacy');
@@ -3556,6 +3567,10 @@ L'account online non è ancora collegato al server.|The online account is not co
 Eliminazione…|Deleting…|||Wird gelöscht…|
 Verranno eliminati subito e per sempre il profilo, le attività, gli obiettivi, le conversazioni e ogni altro dato salvato su questo dispositivo. Verrà eliminato anche il tuo account online, con email e password di accesso.|Your profile, tasks, goals, conversations and all other data saved on this device will be permanently deleted. Your online account, including email and login password, will also be deleted.|||Profil, Aufgaben, Ziele, Unterhaltungen und alle anderen auf diesem Gerät gespeicherten Daten werden sofort und für immer gelöscht. Auch dein Online-Konto mit E-Mail und Anmeldepasswort wird gelöscht.|
 Non usiamo pubblicità né strumenti di tracciamento, non vendiamo i dati e non creiamo classifiche degli studenti. Con il profilo locale tutto resta su questo dispositivo. Con l'account online, stato studente, conversazioni e testi degli allegati (fino a 12.000 caratteri) sono salvati sul server, con accesso limitato da policy RLS. Per leggere PDF e DOCX le librerie sono incluse nell'app; per il riconoscimento del testo nelle immagini (OCR) il browser scarica motore e dati linguistici da cdn.jsdelivr.net: i tuoi file non vengono inviati a terzi e l'elaborazione avviene sul dispositivo. Puoi esportare o eliminare ogni dato da Profilo; eliminando il profilo viene eliminato anche l'account online.|We use no adverts or tracking tools, we do not sell data and we do not create student rankings. With a local profile everything stays on this device. With an online account, student state, conversations and attachment texts (up to 12,000 characters) are stored on the server, with access limited by RLS policies. To read PDF and DOCX files the libraries are embedded in the app; for image text recognition (OCR) the browser downloads engine and language data from cdn.jsdelivr.net: your files are not sent to third parties and processing happens on the device. You can export or delete any data from Profile; deleting your profile also deletes the online account.|||Wir verwenden keine Werbung oder Tracking-Werkzeuge, verkaufen keine Daten und erstellen keine Schüler-Rankings. Mit dem lokalen Profil bleiben alle Daten auf diesem Gerät. Mit einem Online-Konto werden Studentenstatus, Unterhaltungen und Anhangstexte (bis zu 12.000 Zeichen) auf dem Server gespeichert, Zugriff durch RLS-Richtlinien beschränkt. Zum Lesen von PDF und DOCX sind die Bibliotheken in der App enthalten; zur Texterkennung in Bildern (OCR) lädt der Browser Engine und Sprachdaten von cdn.jsdelivr.net: Deine Dateien werden nicht an Dritte gesendet und die Verarbeitung erfolgt auf dem Gerät. Du kannst alle Daten in Profil exportieren oder löschen; beim Löschen des Profils wird auch das Online-Konto gelöscht.|
+Reinvia email di conferma|Resend confirmation email|||E-Mail-Bestätigung erneut senden|
+Inserisci la tua email per reinviare la conferma.|Enter your email to resend the confirmation.|||Gib deine E-Mail-Adresse zum erneuten Senden der Bestätigung ein.|
+Se l'account esiste ed è in attesa di conferma, riceverai una nuova email.|If the account exists and is awaiting confirmation, you will receive a new email.|||Falls das Konto existiert und auf Bestätigung wartet, erhältst du eine neue E-Mail.|
+Eliminazione account non disponibile: esegui lo script supabase/delete-account.sql sul database Supabase.|Account deletion unavailable: run the supabase/delete-account.sql script on the Supabase database.|||Kontolöschung nicht verfügbar: führe das Skript supabase/delete-account.sql in der Supabase-Datenbank aus.|
 `.trim().split('\n').forEach(l => {
     const p = l.split('|');
     ['en', 'es', 'fr', 'de', 'pt'].forEach((c, i) => { if (p[i + 1]) I18N[c][p[0]] = p[i + 1]; });
