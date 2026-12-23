@@ -76,6 +76,16 @@ In produzione registra lo stesso endpoint come webhook nella dashboard Stripe e 
 - **Free**: 30 richieste AI al giorno (contatore in `ai_usage`, non modificabile dal client).
 - **Premium attivo**: 200 richieste AI al giorno.
 
-## Consenso genitore under-14 — stato
+## Consenso genitore under-14 — flusso attivo
 
-Il backend del consenso è pronto (tabella `parent_consents`, Edge Function `parent-consent` con email Resend e link di approvazione). **Non è ancora attivo nel flusso di registrazione**: oggi l'app blocca l'account online per chi ha meno di 14 anni. L'attivazione richiede una scelta di prodotto (account creato con accesso limitato in attesa del consenso, oppure consenso richiesto prima della creazione) e va fatta con test accurati.
+Modello scelto (ispirato a Google/Roblox/Discord, adattato ai nostri mezzi): **accesso online condizionato all'approvazione del genitore**.
+
+1. Lo studente sotto i 14 anni (1/2/3 media) può registrarsi online come prima; l'account viene creato con `age_band: under14`.
+2. Al primo accesso online, se non risulta un consenso `approved`, l'app blocca l'accesso e chiede l'**email di un genitore**.
+3. L'app chiama la Edge Function `parent-consent`, che registra la richiesta in `parent_consents` e invia via Resend un'email con link di approvazione.
+4. Il genitore apre il link, inserisce **nome e cognome** e conferma: il consenso viene registrato con nome e data (audit). Il link non approva con un semplice clic.
+5. Dopo l'approvazione, lo studente puo fare di nuovo login e usare tutto l'account online. Finché il consenso manca, puo usare il **profilo locale** (nessun dato inviato).
+
+Note:
+- La verifica si basa sul possesso dell'email del genitore: per usi ad alto rischio servirebbe una verifica d'identità più forte (carta/account del genitore, come fa Google). I testi legali restano **bozze da far verificare da un legale**.
+- Se la Edge Function `parent-consent` non è deployata, per prudenza l'accesso online under-14 resta bloccato (default negar).

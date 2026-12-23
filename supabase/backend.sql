@@ -12,6 +12,7 @@ create table if not exists public.parent_consents (
   created_at timestamptz not null default now(),
   approved_at timestamptz
 );
+alter table public.parent_consents add column if not exists parent_name text;
 alter table public.parent_consents enable row level security;
 drop policy if exists "parent_consents_select_own" on public.parent_consents;
 create policy "parent_consents_select_own" on public.parent_consents
