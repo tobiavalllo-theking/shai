@@ -2,11 +2,6 @@
 -- Da eseguire su Supabase → SQL Editor → New query → Run
 -- Testato come bozza: valida su staging con due account prima della pubblicazione.
 
-create or replace function public.is_group_member(gid uuid)
-returns boolean language sql security definer stable set search_path = public as $$
-  select exists (select 1 from public.group_members where group_id = gid and user_id = auth.uid());
-$$;
-
 create table if not exists public.groups (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -82,6 +77,11 @@ create table if not exists public.tasks (
   col integer not null default 0,
   created_at timestamptz not null default now()
 );
+
+create or replace function public.is_group_member(gid uuid)
+returns boolean language sql security definer stable set search_path = public as $$
+  select exists (select 1 from public.group_members where group_id = gid and user_id = auth.uid());
+$$;
 
 -- ===== Row Level Security =====
 
