@@ -1180,8 +1180,8 @@ const LUMEN_SRC = 'data:image/webp;base64,UklGRoI+AABXRUJQVlA4WAoAAAAQAAAAPwEAPw
    proprietario di S.H.A.I. e il frontend non chiama mai un modello direttamente.
    Contratto del backend: vedi backend/openapi.yaml. Finché apiBase è vuoto, nulla di tutto questo è attivo. */
 const SHAI_CONFIG = {
-  supabaseUrl: '',      // es. https://xxxx.supabase.co
-  supabaseAnonKey: '',  // chiave "anon" pubblica: la sicurezza dei dati è garantita dalle policy RLS
+  supabaseUrl: 'https://mycfbuhhgkmwpjwcolfj.supabase.co',      // es. https://xxxx.supabase.co
+  supabaseAnonKey: 'sb_publishable_K5qRRaZU-gjRDEc16BGxTA_E0ZBfVz7',  // chiave publishable pubblica: la sicurezza dei dati è garantita dalle policy RLS
   apiBase: ''           // URL base del backend S.H.A.I. (es. https://api.example.it). Vuoto = backend non collegato
 };
 const Backend = {
