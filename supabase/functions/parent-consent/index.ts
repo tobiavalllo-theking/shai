@@ -1,6 +1,8 @@
 // S.H.A.I. Edge Function: consenso genitore per utenti under-14.
 // POST (con token utente) { parent_email } → crea la richiesta e invia l'email al genitore via Resend.
-// GET ?action=approve&token=... → il genitore approva dal link nell'email (pagina HTML pública).
+// GET ?action=approve&token=... → reindirizza alla pagina statica di approvazione.
+// GET ?action=status&token=... → verifica JSON del link di consenso.
+// POST ?action=approve → registra il consenso e restituisce JSON.
 // GET (con token utente) → elenco dei consensi richiesti.
 // Deploy: supabase functions deploy parent-consent
 // Segreti: supabase secrets set RESEND_API_KEY=... RESEND_FROM="S.H.A.I. <info@tuodominio.it>"
@@ -14,12 +16,7 @@ const corsHeaders = {
 }
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...corsHeaders } })
-
-const page = (title: string, text: string) => new Response(
-  `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-   <title>${title}</title><body style="font-family:system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;color:#1c2533">
-   <h1>${title}</h1><p>${text}</p><p><a href="/" style="color:#2563eb">Torna a S.H.A.I.</a></p></body></html>`,
-  { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+const appBaseUrl = (Deno.env.get('APP_BASE_URL') || 'https://tobiavalllo-theking.github.io/shai').replace(/\/$/, '')
 
 async function sendParentEmail(to: string, approveUrl: string, childName: string) {
   const apiKey = Deno.env.get('RESEND_API_KEY')
@@ -33,9 +30,9 @@ async function sendParentEmail(to: string, approveUrl: string, childName: string
       subject: 'Richiesta di consenso genitore per S.H.A.I.',
       html: `<p>Gentile genitore/tutore,</p>
         <p>${childName || 'Il suo figlio/figlia'} ha creato un account online su <b>S.H.A.I.</b>, un'app di supporto allo studio per studenti.</p>
-        <p>Essendo sotto i 14 anni, per law serve il suo consenso al trattamento dei dati. Pu approvare qui:</p>
+        <p>Essendo sotto i 14 anni, per legge serve il suo consenso al trattamento dei dati. Può approvare qui:</p>
         <p><a href="${approveUrl}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;border-radius:8px;text-decoration:none">Approvo il consenso genitore</a></p>
-        <p>Se non sei lei/lui a fare questa richiesta, ignori questa email: nessun dato verrà trattato come consensus.</p>`,
+        <p>Se non sei lei/lui a fare questa richiesta, ignori questa email: nessun dato verrà trattato come consenso.</p>`,
     }),
   })
   if (!r.ok) throw new Error('Invio email Resend non riuscito: ' + r.status)
@@ -44,42 +41,40 @@ async function sendParentEmail(to: string, approveUrl: string, childName: string
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   const url = new URL(req.url)
+  const action = url.searchParams.get('action')
 
-  // Approvazione dal link email (pubblico, token segrete):
-  // GET mostra un form dove il genitore inserisce il proprio nome; POST registra il consenso.
-  if (url.searchParams.get('action') === 'approve') {
+  if (action === 'approve' || action === 'status') {
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
-    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-    if (req.method === 'GET') {
-      const token = url.searchParams.get('token') || ''
-      const { data: consent } = await admin.from('parent_consents').select('id, status').eq('token', token).maybeSingle()
-      if (!consent) return page('Link non valido', 'Questo link di consenso non è valido.')
-      if (consent.status === 'approved') return page('Consenso già registrato', 'Il consenso genitore per questo account era già stato approvato.')
-      const action = `${Deno.env.get('SUPABASE_URL')}/functions/v1/parent-consent?action=approve`
-      return new Response(`<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>Consenso genitore S.H.A.I.</title><body style="font-family:system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px;color:#1c2533">
-        <h1>Consenso genitore S.H.A.I.</h1>
-        <p>Stai approvando il consenso per l'account online di un studente sotto i 14 anni.</p>
-        <form method="POST" action="${action}" style="display:grid;gap:12px">
-          <input type="hidden" name="token" value="${esc(token)}">
-          <label>Il tuo nome e cognome<br><input name="parent_name" required maxlength="120" style="width:100%;padding:8px"></label>
-          <p><small>Dichiaro di essere il genitore/tutore dell'account e di acconsentire al trattamento dei dati del minore per l'uso di S.H.A.I. La data e il tuo nome resteranno registrati come prova del consenso.</small></p>
-          <button type="submit" style="padding:12px 20px;background:#2563eb;color:#fff;border:0;border-radius:8px;font-size:16px">Approvo il consenso</button>
-        </form></body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+    const token = url.searchParams.get('token') || ''
+
+    if (action === 'status') {
+      if (req.method !== 'GET') return json({ error: 'Metodo non permesso.' }, 405)
+      const { data: consent, error } = await admin.from('parent_consents').select('status').eq('token', token).maybeSingle()
+      if (error) return json({ error: 'Link non valido.' }, 400)
+      if (!consent) return json({ error: 'Link non valido.' }, 404)
+      return json({ status: consent.status })
     }
+
+    if (req.method === 'GET') {
+      return Response.redirect(`${appBaseUrl}/consent.html?token=${encodeURIComponent(token)}`, 302)
+    }
+
     if (req.method === 'POST') {
       const params = new URLSearchParams(await req.text())
-      const token = params.get('token') || ''
+      const approvalToken = params.get('token') || token
       const parentName = (params.get('parent_name') || '').trim()
-      if (!parentName) return page('Nome mancante', 'Inserisci il tuo nome per registrare il consenso.')
-      const { data: consent } = await admin.from('parent_consents').select('id, status').eq('token', token).maybeSingle()
-      if (!consent) return page('Link non valido', 'Questo link di consenso non è valido.')
-      if (consent.status === 'approved') return page('Consenso già registrato', 'Il consenso genitore era già stato approvato.')
+      if (!approvalToken) return json({ error: 'Link non valido.' }, 400)
+      if (!parentName || parentName.length > 120) return json({ error: 'Inserisci un nome valido (massimo 120 caratteri).' }, 400)
+      const { data: consent, error: lookupError } = await admin.from('parent_consents').select('id, status').eq('token', approvalToken).maybeSingle()
+      if (lookupError || !consent) return json({ error: 'Link non valido.' }, 400)
+      if (consent.status === 'approved') return json({ ok: true, message: 'Il consenso genitore era già stato approvato.' })
+      if (consent.status !== 'pending') return json({ error: 'Link non valido o revocado.' }, 400)
       const { error } = await admin.from('parent_consents')
         .update({ status: 'approved', parent_name: parentName, approved_at: new Date().toISOString() }).eq('id', consent.id)
-      if (error) return page('Errore', 'Non è stato possibile registrare il consenso. Riprova più tardi.')
-      return page('Consenso registrato', `Grazie ${esc(parentName)}: il consenso genitore è stato registrato con data e ora. Ora l'account online del minore può essere utilizzato. Puoi chiudere questa pagina.`)
+      if (error) return json({ error: 'Non è stato possibile registrare il consenso. Riprova più tardi.' }, 500)
+      return json({ ok: true, message: 'Consenso genitore registrato con data e ora. Ora l\'account online del minore può essere utilizzato. Puoi chiudere questa pagina.' })
     }
+
     return json({ error: 'Metodo non permesso.' }, 405)
   }
 
@@ -105,7 +100,7 @@ Deno.serve(async (req) => {
     const { data: consent, error } = await admin.from('parent_consents')
       .insert({ user_id: user.id, parent_email: email }).select('token').single()
     if (error) return json({ error: 'Non è stato possibile creare la richiesta: ' + error.message }, 500)
-    const approveUrl = `${Deno.env.get('SUPABASE_URL')}/functions/v1/parent-consent?action=approve&token=${consent.token}`
+    const approveUrl = `${appBaseUrl}/consent.html?token=${encodeURIComponent(String(consent.token))}`
     try {
       await sendParentEmail(email, approveUrl, String(child_name || user.user_metadata?.name || ''))
     } catch (e) {

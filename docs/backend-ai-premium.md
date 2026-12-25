@@ -35,7 +35,7 @@ Segreti (con le tue chiavi):
 ```bash
 supabase secrets set RESEND_API_KEY=re_...
 supabase secrets set STRIPE_SECRET_KEY=sk_test_... STRIPE_PRICE_ID=price_...
-supabase secrets set APP_BASE_URL=https://tuodominio.it
+supabase secrets set APP_BASE_URL=https://tobiavalllo-theking.github.io/shai
 ```
 
 Deploy delle funzioni necessarie (NIENTE ai-assistant, non in uso):
@@ -79,3 +79,5 @@ Modello ispirato a Google/Roblox/Discord, adattato: **accesso online condizionat
 Note:
 - La verifica si basa sul possesso dell'email del genitore; per usi ad alto rischio serve verifica d'identità più forte. Testi legali: **bozze da far verificare da un legale**.
 - Se la Edge Function `parent-consent` non è deployata, per prudenza l'accesso online under-14 resta bloccato (default negar).
+- La pagina di approvazione è `consent.html`, ospitata su GitHub Pages. La Edge Function non restituisce HTML: Supabase converte le risposte HTML delle GET in `text/plain`. Il link email punta a `https://tobiavalllo-theking.github.io/shai/consent.html?token=...` e la pagina comunica con la function solo tramite API JSON.
+- GitHub Pages di questo repository usa il branch `main` e la.root `/`: dopo il merge della PR, la pagina statica viene pubblicata automaticamente. Se usi un dominio diverso, imposta `APP_BASE_URL` e ospitala su quel dominio.
