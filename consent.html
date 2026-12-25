@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Consenso genitore S.H.A.I.</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f7fb; color: #1c2533; font-family: system-ui, sans-serif; }
+    main { max-width: 560px; margin: 40px auto; padding: 24px; background: #fff; border-radius: 16px; box-shadow: 0 8px 30px #1c253312; }
+    h1 { margin-top: 0; font-size: 26px; }
+    p { line-height: 1.5; }
+    label { display: block; margin: 20px 0 8px; font-weight: 600; }
+    input { width: 100%; padding: 12px; border: 1px solid #c7d0dc; border-radius: 8px; font: inherit; }
+    button { margin-top: 18px; padding: 12px 20px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    small { color: #536174; line-height: 1.5; }
+    #message { padding: 12px; border-radius: 8px; background: #eef4ff; }
+    #message.error { background: #fff0f0; color: #a31515; }
+    a { color: #2563eb; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Consenso genitore S.H.A.I.</h1>
+    <p id="message">Caricamento del link…</p>
+    <form id="consent-form" hidden>
+      <p>Stai approvando il consenso per l'account online di un studente sotto i 14 anni.</p>
+      <label for="parent-name">Il tuo nome e cognome</label>
+      <input id="parent-name" name="parent_name" required maxlength="120" autocomplete="name">
+      <p><small>Dichiaro di essere il genitore/tutore dell'account e di acconsentire al trattamento dei dati del minore per l'uso di S.H.A.I. La data e il tuo nome resteranno registrati come prova del consenso.</small></p>
+      <button id="submit" type="submit">Approvo il consenso</button>
+    </form>
+    <p><a href="./">Torna a S.H.A.I.</a></p>
+  </main>
+  <script>
+    const SUPABASE_URL = 'https://mycfbuhhgkmwpjwcolfj.supabase.co'
+    const params = new URLSearchParams(location.search)
+    const token = params.get('token') || ''
+    const form = document.getElementById('consent-form')
+    const message = document.getElementById('message')
+    const submit = document.getElementById('submit')
+
+    function show(text, isError = false) {
+      message.textContent = text
+      message.classList.toggle('error', isError)
+    }
+
+    function endpoint(action) {
+      return `${SUPABASE_URL}/functions/v1/parent-consent?action=${action}&token=${encodeURIComponent(token)}`
+    }
+
+    async function api(action, options = {}) {
+      const response = await fetch(endpoint(action), options)
+      let data = {}
+      try { data = await response.json() } catch {}
+      if (!response.ok) throw new Error(data.error || 'Errore di connessione. Riprova.')
+      return data
+    }
+
+    async function init() {
+      if (!token) {
+        show('Link non valido: manca il token.', true)
+        return
+      }
+      try {
+        const data = await api('status')
+        if (data.status === 'approved') {
+          show('Il consenso genitore era già stato approvato.')
+          return
+        }
+        if (data.status !== 'pending') {
+          show('Link non valido o revocado.', true)
+          return
+        }
+        form.hidden = false
+        show('Compila il modulo per registrare il consenso.')
+      } catch (error) {
+        show(error.message || 'Non è stato possibile aprire il link.', true)
+      }
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      submit.disabled = true
+      show('Registrazione in corso…')
+      try {
+        const body = new URLSearchParams({
+          token,
+          parent_name: document.getElementById('parent-name').value.trim()
+        })
+        const data = await api('approve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body
+        })
+        form.hidden = true
+        show(data.message || 'Consenso genitore registrato.')
+      } catch (error) {
+        show(error.message || 'Non è stato possibile registrare il consenso.', true)
+      } finally {
+        submit.disabled = false
+      }
+    })
+
+    init()
+  </script>
+</body>
+</html>
