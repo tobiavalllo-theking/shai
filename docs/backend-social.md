@@ -1,6 +1,6 @@
 # Piano backend per i gruppi social (condivisione online)
 
-Stato attuale: il social online MVP è implementato nell'app con Supabase, RLS e Storage privato. Questo documento resta una guida di lavoro: lo SQL va revisionato e testato su un progetto di staging con due account prima della pubblicazione.
+Stato attuale: i gruppi esistono solo in locale sul dispositivo. Per abilitarli online serve un backend Supabase con RLS e moderazione. Questo documento è la bozza di lavoro; lo SQL va testato su un progetto di staging prima della pubblicazione.
 
 ## Prerequisiti (già fatti)
 - Progetto Supabase attivo, Data API abilitata
@@ -105,12 +105,3 @@ Abilitare RLS su ogni tabella e creare policy come segue:
 - Gruppo pubblico → qualsiasi utente autenticato può richiedere accesso.
 - Segnalazione contenuto → visibile solo al proprietario del gruppo.
 - Eliminazione account → cascade rimuove membership e contenuti dell'utente.
-
-
-## Hardening applicato nel repository
-
-- `supabase/social-mvp.sql` include policy Storage sicure per path object, UPDATE per `x-upsert`, limiti del bucket, blocco del cambio autore/gruppo e indici sulle foreign key.
-- Le policy usano `(select auth.uid())` per ridurre gli initplan RLS.
-- La discovery dei gruppi privati resta intenzionale per consentire le richieste di accesso; i contenuti sono visibili solo ai membri.
-- Prima della pubblicazione verifica con due account: upload/upsert/download/elimina file, accettazione/rifiuto richiesta, impossibilità di cambiare autore o gruppo e cancellazione account.
-- `auth_leaked_password_protection` va attivo dal Dashboard Auth; `rls_auto_enable()` e i permessi delle funzioni definite nel progetto live vanno riverificati con il lint Supabase.
