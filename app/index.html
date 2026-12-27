@@ -458,9 +458,6 @@ html { scroll-behavior: smooth; }
 
 /* agenda, stato servizi, varie */
 .agenda h3 { position: sticky; top: 0; background: var(--bg); padding: 6px 0; z-index: 1; }
-.svc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--line); align-items: start; }
-.svc:first-of-type { border-top: 0; }
-.svc p { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
 .pill.off { background: #EEF0F7; color: var(--ink-2); }
 .thread { display: grid; gap: 10px; }
 .reply { border-left: 3px solid var(--line-2); padding-left: 12px; display: grid; gap: 2px; }
@@ -550,12 +547,33 @@ body { background: radial-gradient(circle at 12% 0%, #e4f5fd 0, transparent 32%)
   backdrop-filter: blur(18px) saturate(140%);
 }
 .card.dark { background: linear-gradient(145deg, #172033, var(--ink)); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.side, .mtop { background: linear-gradient(180deg, rgba(15,23,42,.97), rgba(15,23,42,.9)); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
-.bnav, .modal { background: var(--glass-strong); -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%); }
+.side, .mtop { background: linear-gradient(180deg, rgba(15,23,42,.97), rgba(15,23,42,.9)); border-color: rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.side { border-right: 1px solid rgba(255,255,255,.12); }
+.mtop { border-bottom: 1px solid rgba(255,255,255,.12); }
+.sidenav button, .bnav button { border: 1px solid transparent; }
+.sidenav button:hover, .bnav button:hover { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.16); }
+.sidenav { padding: 6px; border: 1px solid rgba(255,255,255,.16); border-radius: 20px; background: rgba(255,255,255,.07); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); }
+.sidenav button { border-radius: 14px; }
+.sidenav button[aria-current="page"] { background: linear-gradient(135deg, rgba(15,23,42,.82), rgba(63,63,208,.62)); color: #fff; border-color: rgba(255,255,255,.28); box-shadow: inset 0 1px 0 rgba(255,255,255,.24), 0 4px 14px rgba(63,63,208,.18); }
+.hero { background: linear-gradient(145deg, rgba(15,23,42,.94), rgba(63,63,208,.82)); border: 1px solid rgba(255,255,255,.24); box-shadow: var(--sh-1), inset 0 1px 0 rgba(255,255,255,.18); -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%); }
+.field input:focus, .field select:focus, .field textarea:focus, .inp:focus, .composer textarea:focus { background: rgba(255,255,255,.9); border-color: rgba(63,63,208,.42); box-shadow: 0 0 0 3px rgba(63,63,208,.12), inset 0 1px 0 rgba(255,255,255,.7); }
+.btn.line:hover, .chip:hover, .lang:hover { background: rgba(255,255,255,.88); border-color: rgba(63,63,208,.35); box-shadow: 0 4px 14px rgba(63,63,208,.10), inset 0 1px 0 rgba(255,255,255,.7); }
+.profile-grid { align-items: start; }
+.profile-grid > .stack { min-width: 0; }
+.modal { background: var(--glass-strong); -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%); }
+.bnav { left: 50%; right: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(560px, calc(100% - 24px)); gap: 4px; padding: 8px; border: 1px solid rgba(255,255,255,.75); border-radius: 999px; background: linear-gradient(135deg, rgba(255,255,255,.55), rgba(255,255,255,.22)); box-shadow: 0 12px 40px rgba(15,23,42,.18), inset 0 1px 0 rgba(255,255,255,.78), inset 0 -1px 0 rgba(255,255,255,.25); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); }
+.bnav button { color: var(--ink-2); border-radius: 999px; }
+.bnav button[aria-current="page"] { background: linear-gradient(135deg, rgba(15,23,42,.82), rgba(63,63,208,.62)); color: #fff; border-color: rgba(255,255,255,.28); box-shadow: inset 0 1px 0 rgba(255,255,255,.24), 0 4px 14px rgba(63,63,208,.18); }
+@media (max-width: 899px) {
+  .main-in { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+  .fab { bottom: calc(100px + env(safe-area-inset-bottom, 0px)); }
+  .toast { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+}
 .btn.line, .chip, .lang, .field input, .field select, .field textarea, .inp, .composer textarea {
   background: rgba(255,255,255,.72);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.65);
 }
 .btn { box-shadow: 0 4px 14px rgba(63,63,208,.12); }
 @media (max-width: 639px) {
@@ -1322,22 +1340,6 @@ const Backend = {
     generate: (id, kind) => Backend._req('POST', '/v1/documents/' + encodeURIComponent(id) + '/generate', { kind }) // kind: summary|scheme|flashcards|quiz
   }
 };
-/* Stato dei servizi mostrato in Profilo → Stato servizi */
-const SERVICES = () => {
-  const online = Backend.authReady();
-  const onlineSession = !!(S && S.user && S.user.mode === 'online' && Backend.token());
-  return [
-  { name: 'Profilo e dati', on: true, label: 'Locale', text: 'Salvati solo su questo dispositivo (localStorage).' },
-  { name: 'Account online', on: online, label: online ? 'Collegato' : 'Non configurato', text: 'Richiede un progetto Supabase (Auth) e la sua chiave pubblica "anon" in SHAI_CONFIG.' },
-  { name: 'Sincronizzazione dei dati', on: onlineSession, label: onlineSession ? 'Collegato' : 'Locale', text: 'Con l\'account online, lo stato studente è salvato su Supabase (tabella student_state con RLS). In locale i dati restano sul dispositivo.' },
-  { name: 'Assistente AI', on: true, label: 'Locale', text: 'Lumen usa il motore locale a regole: funziona sul dispositivo, senza cloud e senza chiavi AI. Un assistente AI in cloud richiederebbe una API key di un provider AI.' },
-  { name: 'Lettura file in locale', on: true, label: 'Attiva', text: 'PDF, DOCX e immagini (OCR) si leggono sul dispositivo; gli allegati nella chat si leggono in locale, senza caricare il file.' },
-  { name: 'Materiali e RAG (backend)', on: false, label: 'Non configurato', text: 'La ricerca AI sui tuoi appunti con risposte con fonti richiederebbe un backend AI con API key: non attivo.' },
-  { name: 'Gruppi condivisi', on: onlineSession, label: onlineSession ? 'Online (MVP)' : 'Locale', text: 'Con l\'account online: gruppi su Supabase con RLS, richieste di accesso e materiali. Moderazione e controlli per minorenni ancora da fare. In locale i gruppi restano su questo dispositivo.' },
-  { name: 'Pagamenti Premium', on: !!(S && S.user && S.user.plan === 'premium'), label: S && S.user && S.user.plan === 'premium' ? 'Attivo' : 'Non attivo', text: 'Free: limite giornaliero di richieste AI sceglibile in Profilo. Premium con abbonamento Stripe: limite alto (200 al giorno), attivato dal webhook Stripe dopo il pagamento.' }
-  ];
-};
-
 /* ===== store.js: persistenza locale ===== */
 const store = {
   KEY: 'shai.v2', ok: true,
@@ -1805,9 +1807,8 @@ A.examples = () => { addExamples(); toast('Dati di esempio caricati: puoi rimuov
 
 VIEWS.profile = function () {
   const u = S.user, f = S.form;
-  const sv = SERVICES().map(s => '<div class="svc"><b>' + esc(s.name) + '</b><span class="pill ' + (s.on ? 'ok' : 'off') + '">' + esc(s.label) + '</span><p>' + esc(s.text) + '</p></div>').join('');
   return pageHead('Profilo e impostazioni', 'Il tuo profilo, le preferenze e i tuoi dati.') +
-    '<div class="grid g2"><div class="stack">' +
+    '<div class="grid g2 profile-grid"><div class="stack">' +
     '<div class="card"><div class="row" style="gap:14px"><span class="avatar" style="width:56px;height:56px;font-size:22px">' + esc(u.name.charAt(0).toUpperCase()) + '</span><div class="grow"><h2 class="h2">' + esc(u.name) + '</h2><p class="sub">' + gradeLabel(u.grade) + (u.school ? ' · ' + esc(u.school) : '') + '</p><p class="small muted">' + (u.mode === 'online' ? esc(u.email) : 'Profilo locale su questo dispositivo') + '</p></div></div>' +
     '<div class="row wrap" style="margin-top:14px"><button class="btn line sm" data-a="profile-edit">' + ic('pen', 's') + 'Modifica profilo</button></div></div>' +
     '<div class="card"><h2 class="h2" style="margin-bottom:12px">Preferenze</h2><div class="stack">' +
@@ -1818,7 +1819,6 @@ VIEWS.profile = function () {
     '<div class="row wrap"><button class="btn line sm" data-a="export">' + ic('file', 's') + 'Esporta i miei dati</button><button class="btn line sm" data-a="privacy">Cosa raccogliamo</button><button class="btn line sm" data-a="legal" data-t="privacy">Privacy</button><button class="btn line sm" data-a="legal" data-t="cookies">Cookie</button><button class="btn line sm" data-a="legal" data-t="terms">Termini</button></div></div>' +
     '<div class="card"><h2 class="h2">Lingua</h2><p class="sub small" style="margin:4px 0 12px">Scegli la lingua dell\'interfaccia.</p><button class="btn line" data-a="langs"><span class="flag" aria-hidden="true">' + langInfo(LANG).flag + '</span><span lang="' + LANG + '" data-notr>' + esc(langInfo(LANG).name) + '</span></button></div>' +
     '<div class="card"><h2 class="h2">Prova l\'app</h2><p class="sub" style="margin:4px 0 12px">Per esplorare senza inserire tutto a mano.</p><div class="row wrap"><button class="btn sm" data-a="examples">Carica dati di esempio</button><button class="btn line sm" data-a="clear-data">Svuota i miei dati</button></div></div>' +
-    '<div class="card"><h2 class="h2">Stato dei servizi</h2><p class="sub small" style="margin:4px 0 8px">Cosa è reale oggi e cosa richiede un backend.</p>' + sv + '</div>' +
     '<div class="card" style="border-color:#F3C6CF"><h2 class="h2">Zona pericolosa</h2><p class="sub small" style="margin:4px 0 12px">Elimina il profilo e tutti i dati. Non si può annullare.</p><button class="btn bad sm" data-a="delete">' + ic('trash', 's') + 'Elimina profilo e dati</button></div></div></div>';
 };
 HOOKS.aiLimit = el => { S.aiLimit = parseInt(el.value, 10); };
