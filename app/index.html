@@ -550,12 +550,25 @@ body { background: radial-gradient(circle at 12% 0%, #e4f5fd 0, transparent 32%)
   backdrop-filter: blur(18px) saturate(140%);
 }
 .card.dark { background: linear-gradient(145deg, #172033, var(--ink)); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.side, .mtop { background: linear-gradient(180deg, rgba(15,23,42,.97), rgba(15,23,42,.9)); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.side, .mtop { background: linear-gradient(180deg, rgba(15,23,42,.97), rgba(15,23,42,.9)); border-color: rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.side { border-right: 1px solid rgba(255,255,255,.12); }
+.mtop { border-bottom: 1px solid rgba(255,255,255,.12); }
+.sidenav button, .bnav button { border: 1px solid transparent; }
+.sidenav button:hover, .bnav button:hover { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.16); }
+.sidenav button[aria-current="page"] { background: linear-gradient(135deg, rgba(63,63,208,.96), rgba(61,184,245,.76)); border-color: rgba(255,255,255,.28); box-shadow: inset 0 1px 0 rgba(255,255,255,.24), 0 4px 14px rgba(63,63,208,.18); }
+.bnav { border: 1px solid var(--glass-line); border-bottom: 0; box-shadow: 0 -8px 30px rgba(15,23,42,.08), inset 0 1px 0 rgba(255,255,255,.7); }
+.bnav button[aria-current="page"] { background: rgba(63,63,208,.10); border-radius: 12px; }
+.hero { background: linear-gradient(145deg, rgba(15,23,42,.94), rgba(63,63,208,.82)); border: 1px solid rgba(255,255,255,.24); box-shadow: var(--sh-1), inset 0 1px 0 rgba(255,255,255,.18); -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%); }
+.field input:focus, .field select:focus, .field textarea:focus, .inp:focus, .composer textarea:focus { background: rgba(255,255,255,.9); border-color: rgba(63,63,208,.42); box-shadow: 0 0 0 3px rgba(63,63,208,.12), inset 0 1px 0 rgba(255,255,255,.7); }
+.btn.line:hover, .chip:hover, .lang:hover { background: rgba(255,255,255,.88); border-color: rgba(63,63,208,.35); box-shadow: 0 4px 14px rgba(63,63,208,.10), inset 0 1px 0 rgba(255,255,255,.7); }
+.profile-grid { align-items: start; }
+.profile-grid > .stack { min-width: 0; }
 .bnav, .modal { background: var(--glass-strong); -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%); }
 .btn.line, .chip, .lang, .field input, .field select, .field textarea, .inp, .composer textarea {
   background: rgba(255,255,255,.72);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.65);
 }
 .btn { box-shadow: 0 4px 14px rgba(63,63,208,.12); }
 @media (max-width: 639px) {
@@ -1807,7 +1820,7 @@ VIEWS.profile = function () {
   const u = S.user, f = S.form;
   const sv = SERVICES().map(s => '<div class="svc"><b>' + esc(s.name) + '</b><span class="pill ' + (s.on ? 'ok' : 'off') + '">' + esc(s.label) + '</span><p>' + esc(s.text) + '</p></div>').join('');
   return pageHead('Profilo e impostazioni', 'Il tuo profilo, le preferenze e i tuoi dati.') +
-    '<div class="grid g2"><div class="stack">' +
+    '<div class="grid g2 profile-grid"><div class="stack">' +
     '<div class="card"><div class="row" style="gap:14px"><span class="avatar" style="width:56px;height:56px;font-size:22px">' + esc(u.name.charAt(0).toUpperCase()) + '</span><div class="grow"><h2 class="h2">' + esc(u.name) + '</h2><p class="sub">' + gradeLabel(u.grade) + (u.school ? ' · ' + esc(u.school) : '') + '</p><p class="small muted">' + (u.mode === 'online' ? esc(u.email) : 'Profilo locale su questo dispositivo') + '</p></div></div>' +
     '<div class="row wrap" style="margin-top:14px"><button class="btn line sm" data-a="profile-edit">' + ic('pen', 's') + 'Modifica profilo</button></div></div>' +
     '<div class="card"><h2 class="h2" style="margin-bottom:12px">Preferenze</h2><div class="stack">' +
